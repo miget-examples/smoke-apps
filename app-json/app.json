@@ -1,0 +1,20 @@
+{
+  "name": "smoke-apps app-json",
+  "env": {
+    "SMOKE_FROM_APP_JSON": {
+      "value": "app-json-ok"
+    }
+  },
+  "formation": {
+    "web": {
+      "quantity": 1
+    }
+  },
+  "scripts": {
+    "postdeploy": "node postdeploy.js"
+  },
+  "addons": [
+    { "plan": "postgres", "as": "DATABASE" },
+    { "plan": "valkey", "as": "REDIS" }
+  ]
+}

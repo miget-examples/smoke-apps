@@ -1,0 +1,13 @@
+services:
+  web:
+    x-miget:
+      ram: "256"
+    environment:
+      DATABASE_URL: ${{db.url}}
+
+  db:
+    x-miget:
+      managed: postgres
+      cpu: "250m"
+      ram: "512Mi"
+      storage: "1Gi"
