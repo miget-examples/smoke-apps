@@ -43,6 +43,27 @@ const checks = {
   },
 };
 
+const markers = {
+  postgres: async (raw, value) => {
+    const { url, ssl } = withoutSslMode(raw);
+    const client = new Client({ connectionString: url, ssl: ssl ? { rejectUnauthorized: false } : false });
+    await client.connect();
+    try {
+      await client.query("create table if not exists smoke_marker (id int primary key, value text not null)");
+      if (value !== null) {
+        await client.query(
+          "insert into smoke_marker (id, value) values (1, $1) on conflict (id) do update set value = excluded.value",
+          [value],
+        );
+      }
+      const { rows } = await client.query("select value from smoke_marker where id = 1");
+      return rows.length ? rows[0].value : null;
+    } finally {
+      await client.end();
+    }
+  },
+};
+
 const defaults = { postgres: "DATABASE_URL", valkey: "REDIS_URL", mysql: "DATABASE_URL" };
 
 const send = (res, status, body) => {
@@ -53,10 +74,15 @@ const send = (res, status, body) => {
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
-    const match = url.pathname.match(/^\/check\/(postgres|valkey|mysql)$/);
+    const match = url.pathname.match(/^\/(check|marker)\/(postgres|valkey|mysql)$/);
     if (!match) return send(res, 200, "smoke-apps addons-check");
 
-    const kind = match[1];
+    const [, action, kind] = match;
+    if (action === "marker" && !markers[kind]) return send(res, 404, `no ${kind} marker`);
+    const write = url.searchParams.get("write");
+    if (action === "marker" && write !== null && !/^[A-Za-z0-9-]{1,64}$/.test(write)) {
+      return send(res, 400, "write must be 1-64 letters, digits or dashes");
+    }
     const requested = url.searchParams.get("var");
     if (requested !== null && !/^[A-Z][A-Z0-9_]*_URL$/.test(requested)) return send(res, 400, "var must name a *_URL variable");
 
@@ -66,6 +92,10 @@ http
     if (!raw) return send(res, 404, `${variable} unset`);
 
     try {
+      if (action === "marker") {
+        const marker = await markers[kind](raw, write);
+        return marker === null ? send(res, 404, "no marker") : send(res, 200, marker);
+      }
       return (await checks[kind](raw))
         ? send(res, 200, `${kind} ok`)
         : send(res, 500, `${kind} wrong answer`);
